@@ -115,6 +115,7 @@ function who(id) { if (!id) return '<span class="muted">Import initial</span>'; 
 const NAV = [
   ["Pilotage", [["dash", "Tableau de bord", true], ["hdash", "Gestion huiles", true], ["journal", "Journal d'activité", true]]],
   ["Gestion engins", [["gengins", "Gestion engins", true], ["gplan", "Planning vidanges"]]],
+  ["Levage et manutention", [["grues", "Localisation des grues", true]]],
   ["Magasin", [["stock", "Stock actuel"], ["entrees", "Entrées (BC / BL)"], ["sorties", "Sorties"]]],
   ["Huiles", [["huiles", "Suivi huiles"]]],
   ["Achats", [["da", "Création DA", "da"], ["suivida", "Suivi DA", "da"], ["suivibc", "Suivi BC", "da"]]],
@@ -2122,6 +2123,133 @@ function gePlanning() {
     out.push(o); }
   return out; }
 /* =====================================================================
+   LEVAGE ET MANUTENTION : localisation des grues sur le plan du stade (administrateur)
+   ===================================================================== */
+const GR = { loaded: false, loading: null, list: [], hist: [], planUrl: null, planPath: null };
+const GR_W = 1000, GR_H = 700;
+function grLoad(force) { if (GR.loaded && !force) return Promise.resolve(); if (GR.loading) return GR.loading;
+  return GR.loading = Promise.all([fetchAll("grues", "code"), fetchAll("grues_hist", "id")]).then(async ([l, h]) => { GR.list = l; GR.hist = h;
+    const p = S.params.plan_stade_path || null; if (p && p !== GR.planPath) { try { const { data, error } = await sb.storage.from("plans").download(p); if (error) throw error; if (GR.planUrl) URL.revokeObjectURL(GR.planUrl); GR.planUrl = URL.createObjectURL(data); GR.planPath = p; } catch (e) { GR.planUrl = null; toast("Plan du stade : " + errMsg(e)); } }
+    if (!p) { GR.planUrl = null; GR.planPath = null; }
+    GR.loaded = true; GR.loading = null; if (S.view === "grues") render(); }).catch(err => { GR.loading = null; GR.loaded = true; toast("Grues : " + errMsg(err)); }); }
+const grCoul = g => /xcmg/i.test(g.marque || "") ? { f: "#f2c200", s: "#7a5d00" } : /zoomlion/i.test(g.marque || "") ? { f: "#2fa84f", s: "#14562a" } : { f: "#8a94a6", s: "#3c4452" };
+const grPneu = g => /pneu/i.test(g.engin || "");
+/* croquis approximatif d'une grue (chenilles ou pneus), couleur selon la marque */
+function grCroquis(g, x, y, sc, sel) { const c = grCoul(g), sw = 1.4;
+  let s = '<g class="gr-ico" data-gr="' + esc(g.code) + '" transform="translate(' + x + "," + y + ") scale(" + sc + ')" style="cursor:pointer">';
+  s += '<ellipse cx="0" cy="3" rx="34" ry="5" fill="#000" opacity=".18"/>';
+  if (grPneu(g)) {
+    s += '<rect x="-30" y="-12" width="56" height="10" rx="2" fill="' + c.f + '" stroke="' + c.s + '" stroke-width="' + sw + '"/>';
+    for (const wx of [-22, -12, 4, 14]) s += '<circle cx="' + wx + '" cy="0" r="4.2" fill="#222" stroke="#555" stroke-width="1"/>';
+    s += '<rect x="18" y="-21" width="10" height="9" rx="1.5" fill="' + c.f + '" stroke="' + c.s + '" stroke-width="' + sw + '"/><rect x="20" y="-19" width="6" height="4" fill="#cfe8ff"/>';
+    s += '<rect x="-18" y="-20" width="16" height="8" rx="1.5" fill="' + c.f + '" stroke="' + c.s + '" stroke-width="' + sw + '"/>';
+    s += '<line x1="-12" y1="-16" x2="30" y2="-70" stroke="' + c.s + '" stroke-width="7" stroke-linecap="round"/><line x1="-12" y1="-16" x2="30" y2="-70" stroke="' + c.f + '" stroke-width="4.6" stroke-linecap="round"/>';
+    s += '<line x1="30" y1="-70" x2="30" y2="-38" stroke="#333" stroke-width="1"/><path d="M27 -38 h6 l-3 5 z" fill="#333"/>';
+  } else {
+    s += '<rect x="-30" y="-6" width="60" height="9" rx="4.5" fill="#333" stroke="#111" stroke-width="1"/>';
+    for (let i = -24; i <= 24; i += 6) s += '<line x1="' + i + '" y1="-5" x2="' + i + '" y2="2" stroke="#666" stroke-width="1"/>';
+    s += '<rect x="-20" y="-18" width="34" height="12" rx="2" fill="' + c.f + '" stroke="' + c.s + '" stroke-width="' + sw + '"/>';
+    s += '<rect x="6" y="-26" width="10" height="9" rx="1.5" fill="' + c.f + '" stroke="' + c.s + '" stroke-width="' + sw + '"/><rect x="8" y="-24" width="6" height="4" fill="#cfe8ff"/>';
+    const bx2 = 26, by2 = -82;   /* flèche en treillis */
+    s += '<g stroke="' + c.s + '" stroke-width="1.1" fill="none"><line x1="-10" y1="-18" x2="' + bx2 + '" y2="' + by2 + '"/><line x1="-4" y1="-18" x2="' + (bx2 + 5) + '" y2="' + (by2 + 2) + '"/>';
+    for (let t = 0.1; t < 1; t += 0.12) { const ax = -10 + (bx2 + 10) * t, ay = -18 + (by2 + 18) * t, b = -4 + (bx2 + 9) * (t + 0.06), bb = -18 + (by2 + 20) * (t + 0.06); s += '<line x1="' + ax.toFixed(1) + '" y1="' + ay.toFixed(1) + '" x2="' + b.toFixed(1) + '" y2="' + bb.toFixed(1) + '"/>'; }
+    s += "</g>";
+    s += '<line x1="-10" y1="-18" x2="' + bx2 + '" y2="' + by2 + '" stroke="' + c.f + '" stroke-width="2.4"/><line x1="-4" y1="-18" x2="' + (bx2 + 5) + '" y2="' + (by2 + 2) + '" stroke="' + c.f + '" stroke-width="2.4"/>';
+    if (g.volet && !/^-+$/.test(String(g.volet).trim())) s += '<line x1="' + (bx2 + 2) + '" y1="' + by2 + '" x2="' + (bx2 + 26) + '" y2="' + (by2 + 10) + '" stroke="' + c.f + '" stroke-width="2.2"/><line x1="' + (bx2 + 2) + '" y1="' + by2 + '" x2="' + (bx2 + 26) + '" y2="' + (by2 + 10) + '" stroke="' + c.s + '" stroke-width=".8"/>';
+    const hx = g.volet && !/^-+$/.test(String(g.volet).trim()) ? bx2 + 26 : bx2 + 2, hy = g.volet ? by2 + 10 : by2;
+    s += '<line x1="' + hx + '" y1="' + hy + '" x2="' + hx + '" y2="' + (hy + 30) + '" stroke="#333" stroke-width="1"/><path d="M' + (hx - 3) + " " + (hy + 30) + " h6 l-3 5 z" + '" fill="#333"/>';
+  }
+  const w = 12 + String(g.code).length * 7.2;
+  s += '<rect x="' + (-w / 2) + '" y="9" width="' + w + '" height="15" rx="4" fill="' + (sel ? "#d93025" : "#fff") + '" stroke="' + c.s + '" stroke-width="1.2"/><text x="0" y="20.5" text-anchor="middle" font-size="11" font-weight="700" font-family="system-ui,sans-serif" fill="' + (sel ? "#fff" : "#111") + '">' + esc(g.code) + "</text>";
+  return s + "<title>" + esc(g.code + " · " + (g.engin || "") + " " + (g.categorie || "") + " · " + (g.marque || "") + " " + (g.type || "") + " · " + (g.zone || "")) + "</title></g>"; }
+/* fond : plan importé, sinon schéma du stade */
+function grFond() {
+  if (GR.planUrl) return '<image href="' + GR.planUrl + '" x="0" y="0" width="' + GR_W + '" height="' + GR_H + '" preserveAspectRatio="xMidYMid meet"/>';
+  return '<rect x="0" y="0" width="' + GR_W + '" height="' + GR_H + '" fill="#e9ece4"/>' +
+    '<ellipse cx="500" cy="350" rx="340" ry="245" fill="#b9bec6" stroke="#6b7380" stroke-width="3"/><ellipse cx="500" cy="350" rx="300" ry="208" fill="#cfd4da" stroke="#8a929e" stroke-width="1.5"/>' +
+    '<ellipse cx="500" cy="350" rx="250" ry="168" fill="#9aa2ad" opacity=".35"/><rect x="345" y="248" width="310" height="204" rx="6" fill="#4f9d52" stroke="#fff" stroke-width="2"/>' +
+    '<line x1="500" y1="248" x2="500" y2="452" stroke="#fff" stroke-width="1.6"/><circle cx="500" cy="350" r="26" fill="none" stroke="#fff" stroke-width="1.6"/><rect x="345" y="305" width="34" height="90" fill="none" stroke="#fff" stroke-width="1.4"/><rect x="621" y="305" width="34" height="90" fill="none" stroke="#fff" stroke-width="1.4"/>' +
+    '<text x="500" y="40" text-anchor="middle" font-size="15" font-family="system-ui,sans-serif" fill="#555">Schéma du stade (importez le plan réel avec « Plan du stade »)</text>'; }
+function grSvg(o) { o = o || {}; const vb = o.vb || [0, 0, GR_W, GR_H];
+  return '<svg id="' + (o.id || "gr-svg") + '" viewBox="' + vb.join(" ") + '" preserveAspectRatio="xMidYMid meet" style="width:100%;height:' + (o.h || "68vh") + ';display:block;background:#f4f5f2;border-radius:8px;touch-action:none;user-select:none' + (o.pick ? ";cursor:crosshair" : ";cursor:grab") + '">' + grFond() +
+    (o.list || GR.list).filter(g => g.x !== null && g.y !== null).map(g => grCroquis(g, N(g.x), N(g.y), o.sc || 1.15, g.code === o.sel)).join("") + (o.extra || "") + "</svg>"; }
+const grSvgPt = (svg, ev) => { const p = svg.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY; const q = p.matrixTransform(svg.getScreenCTM().inverse()); return { x: Math.round(Math.max(0, Math.min(GR_W, q.x))), y: Math.round(Math.max(0, Math.min(GR_H, q.y))) }; };
+/* zoom (molette, boutons) et déplacement (glisser) du plan principal */
+const grVB = () => S.f.grVB || [0, 0, GR_W, GR_H];
+function grZoom(f, cx, cy) { let [x, y, w, h] = grVB(); const nw = Math.min(GR_W, Math.max(GR_W / 12, w * f)), nh = nw * GR_H / GR_W; cx = cx ?? x + w / 2; cy = cy ?? y + h / 2;
+  x = cx - (cx - x) * nw / w; y = cy - (cy - y) * nh / h; S.f.grVB = grClamp([x, y, nw, nh]); const s = $("#gr-svg"); if (s) s.setAttribute("viewBox", S.f.grVB.join(" ")); }
+const grClamp = ([x, y, w, h]) => [Math.max(0, Math.min(GR_W - w, x)), Math.max(0, Math.min(GR_H - h, y)), w, h];
+(() => { let drag = null;
+  document.addEventListener("wheel", e => { const s = e.target.closest && e.target.closest("#gr-svg"); if (!s) return; e.preventDefault(); const p = grSvgPt(s, e); grZoom(e.deltaY < 0 ? 0.85 : 1 / 0.85, p.x, p.y); }, { passive: false });
+  document.addEventListener("pointerdown", e => { const s = e.target.closest && e.target.closest("#gr-svg"); if (!s || e.target.closest(".gr-ico")) return; drag = { s, x: e.clientX, y: e.clientY, vb: grVB().slice(), r: s.getBoundingClientRect() }; s.style.cursor = "grabbing"; });
+  document.addEventListener("pointermove", e => { if (!drag) return; const [x, y, w, h] = drag.vb, k = Math.max(w / drag.r.width, h / drag.r.height); S.f.grVB = grClamp([x - (e.clientX - drag.x) * k, y - (e.clientY - drag.y) * k, w, h]); drag.s.setAttribute("viewBox", S.f.grVB.join(" ")); });
+  document.addEventListener("pointerup", () => { if (drag) { drag.s.style.cursor = "grab"; drag = null; } });
+  document.addEventListener("click", e => { const i = e.target.closest && e.target.closest("#gr-svg .gr-ico"); if (!i) return; S.f.grSel = S.f.grSel === i.dataset.gr ? null : i.dataset.gr; render(); });
+})();
+VIEWS.grues = { title: "Localisation des grues",
+  tools() { return '<div class="tools"><span class="grow"></span><button class="btn" data-act="gr-plan">🗺 Plan du stade</button><button class="btn" data-act="gr-hist-xls">⬇ Historique Excel</button><button class="btn primary" data-act="gr-add">+ Ajouter une grue</button></div>'; },
+  body() { if (!S.isAdmin) return '<div class="empty">Réservé aux administrateurs.</div>';
+    if (!GR.loaded) { if (!GR.loading) grLoad(); return '<div class="empty">Chargement des grues…</div>'; }
+    const L = GR.list, sel = S.f.grSel, nb2 = m => L.filter(g => new RegExp(m, "i").test(g.marque || "")).length;
+    let h = '<div class="kpis">' + kpi("Grues suivies", nb(L.length), "acc") + kpi("Zoomlion", nb(nb2("zoomlion")), "txt") + kpi("XCMG", nb(nb2("xcmg")), "txt") + kpi("Déplacements enregistrés", nb(GR.hist.filter(x => x.action !== "INSTALLATION").length)) + "</div>";
+    h += '<div class="grid2" style="grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);align-items:start">';
+    h += '<div class="panel" style="margin:0"><h3>Plan du stade <small>molette ou + / − pour zoomer · glisser pour déplacer · clic sur une grue pour la sélectionner</small></h3>' +
+      '<div class="chips" style="margin-bottom:6px"><button type="button" class="btn small" data-act="gr-zoom" data-id="in">＋</button><button type="button" class="btn small" data-act="gr-zoom" data-id="out">－</button><button type="button" class="btn small" data-act="gr-zoom" data-id="reset">Vue entière</button>' +
+      '<span class="muted" style="margin-left:10px;align-self:center"><span style="display:inline-block;width:12px;height:12px;background:#2fa84f;border-radius:3px;vertical-align:middle"></span> Zoomlion &nbsp; <span style="display:inline-block;width:12px;height:12px;background:#f2c200;border-radius:3px;vertical-align:middle"></span> XCMG</span></div>' +
+      grSvg({ vb: grVB(), sel }) + "</div>";
+    h += '<div class="panel" style="margin:0"><h3>Grues <small>' + L.length + "</small></h3>" + table([
+      { h: "Code", f: g => '<a href="#" data-act="gr-sel" data-id="' + esc(g.code) + '">' + mono(g.code) + "</a>" + (g.code === sel ? ' <span class="pill p-crit">sélection</span>' : "") },
+      { h: "Grue", f: g => '<span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:' + grCoul(g).f + '"></span> <b>' + esc(g.categorie || "") + "</b> " + esc(/pneu/i.test(g.engin || "") ? "sur pneus" : /chenille/i.test(g.engin || "") ? "sur chenille" : (g.engin || "")) + '<br><span class="muted" style="font-size:11px">' + esc([g.marque, g.type].filter(Boolean).join(" ")) + "</span>" },
+      { h: "Flèche / volet", f: g => esc(g.fleche || "–") + " / " + esc(g.volet || "–") },
+      { h: "Zone actuelle", f: g => "<b>" + esc(g.zone || "–") + "</b>" + (g.date_install ? '<br><span class="muted" style="font-size:11px">depuis le ' + fD(g.date_install) + "</span>" : "") },
+      { h: "", f: g => '<div style="display:flex;gap:4px;flex-wrap:wrap"><button type="button" class="btn small primary" data-act="gr-move" data-id="' + esc(g.code) + '">⇄ Déplacer</button><button type="button" class="btn small" data-act="gr-edit" data-id="' + esc(g.code) + '">Modifier</button></div>' }], L, { empty: "Aucune grue : cliquez « + Ajouter une grue ».", limit: 200 }) + "</div></div>";
+    const H = GR.hist.filter(x => !sel || x.code === sel).slice().sort((a, b) => (b.date || "").localeCompare(a.date || "") || b.id - a.id);
+    h += '<div class="panel"><h3>Historique des localisations ' + (sel ? "– grue " + esc(sel) + ' <a href="#" data-act="gr-sel" data-id="' + esc(sel) + '" class="muted" style="font-size:12px">(voir toutes)</a>' : "") + " <small>" + H.length + "</small></h3>" + table([
+      { h: "Date", f: x => "<b>" + fD(x.date) + "</b>" }, { h: "Code", f: x => mono(x.code) }, { h: "Grue", f: x => { const g = L.find(y => y.code === x.code) || {}; return esc([g.engin, g.categorie, g.marque].filter(Boolean).join(" · ") || "(grue retirée)"); } },
+      { h: "Mouvement", f: x => '<span class="pill ' + (x.action === "INSTALLATION" ? "p-acc" : x.action === "RETRAIT" ? "p-crit" : "p-warn") + '">' + esc({ INSTALLATION: "Installation", DEPLACEMENT: "Déplacement", RETRAIT: "Retrait" }[x.action] || x.action) + "</span>" },
+      { h: "De", f: x => esc(x.zone_avant || "–") }, { h: "Vers", f: x => "<b>" + esc(x.zone || "–") + "</b>" }, { h: "Observation", f: x => esc(x.obs || "") }, { h: "Saisi par", f: x => who(x.created_by) },
+      { h: "", f: x => '<button type="button" class="btn small danger" data-act="gr-hdel" data-id="' + x.id + '" title="Supprimer cette ligne d\'historique">✕</button>' }], H, { empty: "Aucun mouvement enregistré.", limit: 500 }) + "</div>";
+    return h; } };
+/* mini-plan cliquable dans les fenêtres : choisir la position */
+function grPickHtml(g, pos) { return '<div class="field full"><label>Position sur le plan <span class="muted">(cliquez à l\'emplacement de la grue)</span></label><div id="gr-pick">' + grSvg({ id: "gr-pick-svg", h: "320px", pick: true, list: GR.list.filter(x => !g || x.code !== g.code), sc: 0.9, extra: grPickMark(g, pos) }) + '</div><div class="hint" id="gr-pos">' + (pos && pos.x !== null ? "Position : " + pos.x + " × " + pos.y : "Aucune position : cliquez sur le plan.") + "</div></div>"; }
+const grPickMark = (g, pos) => pos && pos.x !== null && pos.x !== undefined ? grCroquis(Object.assign({ code: (g && g.code) || "NOUVELLE" }, g || {}), pos.x, pos.y, 0.9, true) : "";
+function grPickBind(ov, g, pos, getG) { const box = ov.querySelector("#gr-pick"); box.addEventListener("click", e => { const s = box.querySelector("svg"); if (!s) return; const p = grSvgPt(s, e); pos.x = p.x; pos.y = p.y;
+    box.innerHTML = grSvg({ id: "gr-pick-svg", h: "320px", pick: true, list: GR.list.filter(x => !g || x.code !== g.code), sc: 0.9, extra: grPickMark(getG ? getG() : g, pos) }); ov.querySelector("#gr-pos").textContent = "Position : " + pos.x + " × " + pos.y; }); }
+const grZones = () => [...new Set(GR.list.map(g => g.zone).concat(GR.hist.map(x => x.zone)).filter(Boolean))].sort();
+function grForm(g) { const isNew = !g; g = g || {}; const pos = { x: g.x ?? null, y: g.y ?? null };
+  const html = '<div class="fgrid"><div class="full muted" style="font-weight:600">Informations fixes</div>' + F("gr-code", "Code *", '<input id="gr-code" value="' + esc(g.code) + '"' + (isNew ? "" : " readonly") + ">") + F("gr-eng", "Engin *", '<select id="gr-eng">' + opts(["GRUE MOBILE SUR CHENILLE", "GRUE MOBILE SUR PNEUS", "GRUE A TOUR", "AUTRE"], g.engin || "GRUE MOBILE SUR CHENILLE") + "</select>") +
+    F("gr-cat", "Catégorie", '<input id="gr-cat" value="' + esc(g.categorie) + '" placeholder="ex. 800 T">') + F("gr-mar", "Marque", '<input id="gr-mar" list="dl-gr-mar" value="' + esc(g.marque) + '"><datalist id="dl-gr-mar"><option value="ZOOMLION"><option value="XCMG"><option value="LIEBHERR"><option value="SANY"></datalist>') +
+    F("gr-typ", "Type", '<input id="gr-typ" value="' + esc(g.type) + '">') + F("gr-fl", "Longueur flèche principale", '<input id="gr-fl" value="' + esc(g.fleche) + '" placeholder="ex. 84 m">') + F("gr-vo", "Longueur volet", '<input id="gr-vo" value="' + esc(g.volet) + '" placeholder="ex. 24 m ou ---">') +
+    (isNew ? '<div class="full muted" style="font-weight:600;margin-top:6px">Information variable</div>' + F("gr-zone", "Zone *", '<input id="gr-zone" list="dl-gr-zone" placeholder="ex. ZONE 8 / INFRAMET"><datalist id="dl-gr-zone">' + grZones().map(z => '<option value="' + esc(z) + '">').join("") + "</datalist>") + F("gr-date", "Date d'installation *", '<input id="gr-date" type="date" value="' + today() + '">') + grPickHtml(null, pos) : "") + "</div>";
+  const read = ov => ({ code: fv(ov, "gr-code"), engin: fv(ov, "gr-eng"), categorie: fv(ov, "gr-cat") || null, marque: fv(ov, "gr-mar").toUpperCase() || null, type: fv(ov, "gr-typ") || null, fleche: fv(ov, "gr-fl") || null, volet: fv(ov, "gr-vo") || null });
+  const ov = modal(isNew ? "Ajouter une grue" : "Modifier la grue " + g.code, html, async ov => { const r = read(ov); if (!r.code) return "Saisissez le code.";
+    if (isNew) { if (GR.list.some(x => x.code === r.code)) return "Ce code existe déjà."; const zone = fv(ov, "gr-zone"), date = fv(ov, "gr-date"); if (!zone) return "Saisissez la zone."; if (!date) return "Saisissez la date d'installation."; if (pos.x === null) return "Cliquez sur le plan pour placer la grue.";
+      await must(sb.from("grues").insert(Object.assign(r, { zone, x: pos.x, y: pos.y, date_install: date })).select("code"));
+      await must(sb.from("grues_hist").insert({ code: r.code, date, zone_avant: null, zone, x: pos.x, y: pos.y, action: "INSTALLATION", obs: "Installation" }).select("id")); toast("Grue " + r.code + " ajoutée."); }
+    else { await must(sb.from("grues").update(r).eq("code", g.code).select("code")); toast("Grue " + g.code + " modifiée."); }
+    await grLoad(true); render(); }, isNew ? "Ajouter" : "Enregistrer", true);
+  if (isNew) grPickBind(ov, null, pos, () => Object.assign(read(ov), { code: fv(ov, "gr-code") || "NOUVELLE" }));
+  if (!isNew) ov.querySelector(".actions").insertAdjacentHTML("afterbegin", '<button type="button" class="btn danger" id="gr-del" style="margin-right:auto">Retirer la grue</button>');
+  const d = ov.querySelector("#gr-del"); if (d) d.onclick = () => confirmBox("Retirer la grue " + g.code + " du suivi (sortie du chantier) ? Son historique est conservé.", async () => {
+    await must(sb.from("grues_hist").insert({ code: g.code, date: today(), zone_avant: g.zone, zone: "Sortie du chantier", x: null, y: null, action: "RETRAIT", obs: "Grue retirée du suivi" }).select("id"));
+    await must(sb.from("grues").delete().eq("code", g.code).select("code")); ov.remove(); if (S.f.grSel === g.code) S.f.grSel = null; await grLoad(true); render(); toast("Grue " + g.code + " retirée."); }); }
+function grMoveForm(g) { const pos = { x: g.x ?? null, y: g.y ?? null };
+  const ov = modal("Déplacer la grue " + g.code, '<p class="muted" style="margin-top:0">' + esc([g.engin, g.categorie, g.marque, g.type].filter(Boolean).join(" · ")) + " · zone actuelle : <b>" + esc(g.zone || "–") + "</b></p><div class=\"fgrid\">" +
+    F("gm-zone", "Nouvelle zone *", '<input id="gm-zone" list="dl-gm-zone" value="' + esc(g.zone) + '"><datalist id="dl-gm-zone">' + grZones().map(z => '<option value="' + esc(z) + '">').join("") + "</datalist>") + F("gm-date", "Date du déplacement *", '<input id="gm-date" type="date" value="' + today() + '">') +
+    F("gm-obs", "Observation", '<input id="gm-obs" placeholder="ex. montage charpente tribune Est">', "full") + grPickHtml(g, pos) + "</div>", async ov => {
+      const zone = fv(ov, "gm-zone"), date = fv(ov, "gm-date"); if (!zone) return "Saisissez la nouvelle zone."; if (!date) return "Saisissez la date du déplacement."; if (pos.x === null) return "Cliquez sur le plan pour placer la grue.";
+      if (zone === g.zone && pos.x === N(g.x) && pos.y === N(g.y)) return "Ni la zone ni la position n'ont changé.";
+      await must(sb.from("grues_hist").insert({ code: g.code, date, zone_avant: g.zone, zone, x: pos.x, y: pos.y, action: "DEPLACEMENT", obs: fv(ov, "gm-obs") || null }).select("id"));
+      await must(sb.from("grues").update({ zone, x: pos.x, y: pos.y, date_install: date }).eq("code", g.code).select("code"));
+      await grLoad(true); S.f.grSel = g.code; render(); toast("Grue " + g.code + " déplacée vers " + zone + "."); }, "Enregistrer le déplacement", true);
+  grPickBind(ov, g, pos); }
+function grPlanForm() { const ov = modal("Plan du stade", '<p class="muted" style="margin-top:0">Importez le plan du stade (image PNG ou JPG). Les grues gardent leur position relative sur le plan ; après l\'import, vérifiez et ajustez leur emplacement avec « ⇄ Déplacer ».</p>' +
+    F("gp-file", "Image du plan *", '<input id="gp-file" type="file" accept="image/png,image/jpeg,image/webp">') + (S.params.plan_stade_path ? '<label style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="gp-rm" style="width:auto"> Revenir au schéma du stade (retirer le plan importé)</label>' : ""), async ov => {
+      const rm = ov.querySelector("#gp-rm"); if (rm && rm.checked) { await must(sb.from("params").update({ plan_stade_path: null }).eq("id", 1).select("id")); S.params.plan_stade_path = null; await grLoad(true); render(); return; }
+      const f = ov.querySelector("#gp-file").files[0]; if (!f) return "Choisissez l'image du plan."; if (f.size > 15e6) return "Image trop lourde (15 Mo maximum).";
+      const path = "stade/plan_" + Date.now() + "." + (f.name.split(".").pop() || "png").toLowerCase(); const { error } = await sb.storage.from("plans").upload(path, f, { contentType: f.type, upsert: true }); if (error) throw error;
+      await must(sb.from("params").update({ plan_stade_path: path }).eq("id", 1).select("id")); S.params.plan_stade_path = path; S.f.grVB = null; await grLoad(true); render(); toast("Plan du stade importé."); }, "Importer", false); }
+/* =====================================================================
    PLANNING VIDANGES : vidanges prévues sur un jour, une semaine ou un mois (+ téléchargement PDF / Excel)
    ===================================================================== */
 const addJ = (iso, n) => new Date(Date.parse(iso) + n * 864e5).toISOString().slice(0, 10);
@@ -2596,6 +2724,13 @@ document.addEventListener("click", async e => { const b = e.target.closest("[dat
     if (a === "da-xls-all") { const r = VIEWS.suivida.rows(); if (!r.length) { toast("Aucune DA à exporter."); return; } return await daExcel(r, "Suivi_DA_" + today() + ".xlsx"); }
     if (a === "new-sortie") return sortieForm();
     if (a === "new-transfert") return transfertForm();
+    if (a === "gr-add") return grForm();
+    if (a === "gr-plan") return grPlanForm();
+    if (a === "gr-zoom") { if (id === "reset") { S.f.grVB = null; const s = $("#gr-svg"); if (s) s.setAttribute("viewBox", "0 0 " + GR_W + " " + GR_H); } else grZoom(id === "in" ? 0.75 : 1 / 0.75); return; }
+    if (a === "gr-sel") { e.preventDefault(); S.f.grSel = S.f.grSel === id ? null : id; return render(); }
+    if (a === "gr-move" || a === "gr-edit") { const g = GR.list.find(x => x.code === id); if (!g) return; return a === "gr-move" ? grMoveForm(g) : grForm(g); }
+    if (a === "gr-hdel") { const x = GR.hist.find(y => String(y.id) === id); if (!x) return; return confirmBox("Supprimer la ligne d'historique du " + fD(x.date) + " (" + x.code + " → " + (x.zone || "") + ") ? La position actuelle de la grue ne change pas.", async () => { await must(sb.from("grues_hist").delete().eq("id", x.id).select("id")); await grLoad(true); render(); }); }
+    if (a === "gr-hist-xls") return xls("Historique_grues_" + today() + ".xlsx", "Historique grues", GR.hist.slice().sort((p, q) => (p.date || "").localeCompare(q.date || "") || p.id - q.id).map(x => { const g = GR.list.find(y => y.code === x.code) || {}; return { "Date": fD(x.date), "Code": x.code, "Engin": g.engin || "", "Catégorie": g.categorie || "", "Marque": g.marque || "", "Type": g.type || "", "Mouvement": x.action, "De": x.zone_avant || "", "Vers": x.zone || "", "Observation": x.obs || "", "Saisi par": x.created_by ? nameOf(x.created_by) : "" }; }));
     if (a === "so-undo-row") { if (!S.isAdmin) return; return (async () => { const J = await must(sb.from("journal").select("id,action,resume,avant,annule_at").eq("table_name", "sorties").eq("record_id", id).is("annule_at", null).order("id", { ascending: false }).limit(1));
         const j = J[0]; if (!j) return toast("Aucune action à annuler sur cette ligne.");
         if (j.action === "update" && !j.avant) return toast("Modification trop ancienne : elle ne peut pas être annulée.");
