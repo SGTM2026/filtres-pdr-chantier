@@ -2162,6 +2162,14 @@ function grCroquis(g, x, y, sc, sel) { const c = grCoul(g), sw = 1.4;
   const w = 12 + String(g.code).length * 7.2;
   s += '<rect x="' + (-w / 2) + '" y="9" width="' + w + '" height="15" rx="4" fill="' + (sel ? "#d93025" : "#fff") + '" stroke="' + c.s + '" stroke-width="1.2"/><text x="0" y="20.5" text-anchor="middle" font-size="11" font-weight="700" font-family="system-ui,sans-serif" fill="' + (sel ? "#fff" : "#111") + '">' + esc(g.code) + "</text>";
   return s + "<title>" + esc(g.code + " · " + (g.engin || "") + " " + (g.categorie || "") + " · " + (g.marque || "") + " " + (g.type || "") + " · " + (g.zone || "")) + "</title></g>"; }
+/* zones du chantier (cotes « ZONE 1 » à « ZONE 12 » du plan PLAN_GENERAL.dwg), en coordonnées du plan importé (cadrage 870 m × 609 m) */
+const GR_Z = { c: [498.9, 369], r0: 205,
+  z: { 1: [219.5, 257.5], 2: [332.2, 103.4], 3: [498.9, 63.2], 4: [666.7, 104.6], 5: [752.9, 201.1], 6: [789.7, 364.4], 7: [756.3, 533.3], 8: [664.4, 635.6], 9: [498.9, 677], 10: [382.8, 660.9], 11: [235.6, 523], 12: [206.9, 369] },
+  l: [[464.4, 426.4, 256.8, 614.6], [474.7, 431, 319.7, 663.6], [450.6, 400, 155.4, 400], [464.4, 426.4, 171.3, 476.6], [533.3, 426.4, 742.3, 613.1], [524.1, 586.2, 618.2, 692.5], [544.8, 400, 842.3, 400], [533.3, 426.4, 826.4, 476.6], [533.3, 312.6, 742.4, 124.9], [544.8, 339.1, 825, 257.1], [524.1, 247.1, 524.1, 25.1], [533.3, 312.6, 603.7, 40.5], [464.4, 312.6, 256.1, 124], [450.6, 339.1, 208.3, 183.3], [474.7, 225.3, 474.7, 25], [464.4, 312.6, 395.6, 40]] };
+function grZonesSvg() { if (!GR.planUrl || S.f.grZ === false) return ""; const [cx, cy] = GR_Z.c; let s = '<g pointer-events="none">';
+  for (const [x1, y1, x2, y2] of GR_Z.l) { const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy); let t0 = 0; for (let t = 0; t <= 1; t += 0.01) if (Math.hypot(x1 + dx * t - cx, y1 + dy * t - cy) < GR_Z.r0) t0 = t; s += '<line x1="' + (x1 + dx * t0).toFixed(1) + '" y1="' + (y1 + dy * t0).toFixed(1) + '" x2="' + x2 + '" y2="' + y2 + '" stroke="#e8590c" stroke-width="1.6" stroke-dasharray="7 5" opacity=".85"/>'; }
+  for (const [n, [x, y]] of Object.entries(GR_Z.z)) s += '<g transform="translate(' + x + "," + y + ')"><rect x="-30" y="-10" width="60" height="20" rx="10" fill="#e8590c" opacity=".92"/><text x="0" y="4.5" text-anchor="middle" font-size="12" font-weight="800" font-family="system-ui,sans-serif" fill="#fff">ZONE ' + n + "</text></g>";
+  return s + "</g>"; }
 /* fond : plan importé, sinon schéma du stade */
 function grFond() {
   if (GR.planUrl) return '<image href="' + GR.planUrl + '" x="0" y="0" width="' + GR_W + '" height="' + GR_H + '" preserveAspectRatio="xMidYMid meet"/>';
@@ -2171,7 +2179,7 @@ function grFond() {
     '<line x1="500" y1="248" x2="500" y2="452" stroke="#fff" stroke-width="1.6"/><circle cx="500" cy="350" r="26" fill="none" stroke="#fff" stroke-width="1.6"/><rect x="345" y="305" width="34" height="90" fill="none" stroke="#fff" stroke-width="1.4"/><rect x="621" y="305" width="34" height="90" fill="none" stroke="#fff" stroke-width="1.4"/>' +
     '<text x="500" y="40" text-anchor="middle" font-size="15" font-family="system-ui,sans-serif" fill="#555">Schéma du stade (importez le plan réel avec « Plan du stade »)</text>'; }
 function grSvg(o) { o = o || {}; const vb = o.vb || [0, 0, GR_W, GR_H];
-  return '<svg id="' + (o.id || "gr-svg") + '" viewBox="' + vb.join(" ") + '" preserveAspectRatio="xMidYMid meet" style="width:100%;height:' + (o.h || "68vh") + ';display:block;background:#f4f5f2;border-radius:8px;touch-action:none;user-select:none' + (o.pick ? ";cursor:crosshair" : ";cursor:grab") + '">' + grFond() +
+  return '<svg id="' + (o.id || "gr-svg") + '" viewBox="' + vb.join(" ") + '" preserveAspectRatio="xMidYMid meet" style="width:100%;height:' + (o.h || "68vh") + ';display:block;background:#f4f5f2;border-radius:8px;touch-action:none;user-select:none' + (o.pick ? ";cursor:crosshair" : ";cursor:grab") + '">' + grFond() + grZonesSvg() +
     (o.list || GR.list).filter(g => g.x !== null && g.y !== null).map(g => grCroquis(g, N(g.x), N(g.y), o.sc || 1.15, g.code === o.sel)).join("") + (o.extra || "") + "</svg>"; }
 const grSvgPt = (svg, ev) => { const p = svg.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY; const q = p.matrixTransform(svg.getScreenCTM().inverse()); return { x: Math.round(Math.max(0, Math.min(GR_W, q.x))), y: Math.round(Math.max(0, Math.min(GR_H, q.y))) }; };
 /* zoom (molette, boutons) et déplacement (glisser) du plan principal */
@@ -2194,7 +2202,7 @@ VIEWS.grues = { title: "Localisation des grues",
     let h = '<div class="kpis">' + kpi("Grues suivies", nb(L.length), "acc") + kpi("Zoomlion", nb(nb2("zoomlion")), "txt") + kpi("XCMG", nb(nb2("xcmg")), "txt") + kpi("Déplacements enregistrés", nb(GR.hist.filter(x => x.action !== "INSTALLATION").length)) + "</div>";
     h += '<div class="grid2" style="grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);align-items:start">';
     h += '<div class="panel" style="margin:0"><h3>Plan du stade <small>molette ou + / − pour zoomer · glisser pour déplacer · clic sur une grue pour la sélectionner</small></h3>' +
-      '<div class="chips" style="margin-bottom:6px"><button type="button" class="btn small" data-act="gr-zoom" data-id="in">＋</button><button type="button" class="btn small" data-act="gr-zoom" data-id="out">－</button><button type="button" class="btn small" data-act="gr-zoom" data-id="reset">Vue entière</button>' +
+      '<div class="chips" style="margin-bottom:6px"><button type="button" class="btn small" data-act="gr-zoom" data-id="in">＋</button><button type="button" class="btn small" data-act="gr-zoom" data-id="out">－</button><button type="button" class="btn small" data-act="gr-zoom" data-id="reset">Vue entière</button>' + (GR.planUrl ? '<button type="button" class="btn small' + (S.f.grZ === false ? "" : " primary") + '" data-act="gr-zones">Zones</button>' : "") + '' +
       '<span class="muted" style="margin-left:10px;align-self:center"><span style="display:inline-block;width:12px;height:12px;background:#2fa84f;border-radius:3px;vertical-align:middle"></span> Zoomlion &nbsp; <span style="display:inline-block;width:12px;height:12px;background:#f2c200;border-radius:3px;vertical-align:middle"></span> XCMG</span></div>' +
       grSvg({ vb: grVB(), sel }) + "</div>";
     h += '<div class="panel" style="margin:0"><h3>Grues <small>' + L.length + "</small></h3>" + table([
@@ -2215,7 +2223,7 @@ function grPickHtml(g, pos) { return '<div class="field full"><label>Position su
 const grPickMark = (g, pos) => pos && pos.x !== null && pos.x !== undefined ? grCroquis(Object.assign({ code: (g && g.code) || "NOUVELLE" }, g || {}), pos.x, pos.y, 0.9, true) : "";
 function grPickBind(ov, g, pos, getG) { const box = ov.querySelector("#gr-pick"); box.addEventListener("click", e => { const s = box.querySelector("svg"); if (!s) return; const p = grSvgPt(s, e); pos.x = p.x; pos.y = p.y;
     box.innerHTML = grSvg({ id: "gr-pick-svg", h: "320px", pick: true, list: GR.list.filter(x => !g || x.code !== g.code), sc: 0.9, extra: grPickMark(getG ? getG() : g, pos) }); ov.querySelector("#gr-pos").textContent = "Position : " + pos.x + " × " + pos.y; }); }
-const grZones = () => [...new Set(GR.list.map(g => g.zone).concat(GR.hist.map(x => x.zone)).filter(Boolean))].sort();
+const grZones = () => [...new Set(GR.list.map(g => g.zone).concat(GR.hist.map(x => x.zone)).concat(Object.keys(GR_Z.z).map(n => "ZONE " + n)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr", { numeric: true }));
 function grForm(g) { const isNew = !g; g = g || {}; const pos = { x: g.x ?? null, y: g.y ?? null };
   const html = '<div class="fgrid"><div class="full muted" style="font-weight:600">Informations fixes</div>' + F("gr-code", "Code *", '<input id="gr-code" value="' + esc(g.code) + '"' + (isNew ? "" : " readonly") + ">") + F("gr-eng", "Engin *", '<select id="gr-eng">' + opts(["GRUE MOBILE SUR CHENILLE", "GRUE MOBILE SUR PNEUS", "GRUE A TOUR", "AUTRE"], g.engin || "GRUE MOBILE SUR CHENILLE") + "</select>") +
     F("gr-cat", "Catégorie", '<input id="gr-cat" value="' + esc(g.categorie) + '" placeholder="ex. 800 T">') + F("gr-mar", "Marque", '<input id="gr-mar" list="dl-gr-mar" value="' + esc(g.marque) + '"><datalist id="dl-gr-mar"><option value="ZOOMLION"><option value="XCMG"><option value="LIEBHERR"><option value="SANY"></datalist>') +
@@ -2726,6 +2734,7 @@ document.addEventListener("click", async e => { const b = e.target.closest("[dat
     if (a === "new-transfert") return transfertForm();
     if (a === "gr-add") return grForm();
     if (a === "gr-plan") return grPlanForm();
+    if (a === "gr-zones") { S.f.grZ = S.f.grZ === false; return render(); }
     if (a === "gr-zoom") { if (id === "reset") { S.f.grVB = null; const s = $("#gr-svg"); if (s) s.setAttribute("viewBox", "0 0 " + GR_W + " " + GR_H); } else grZoom(id === "in" ? 0.75 : 1 / 0.75); return; }
     if (a === "gr-sel") { e.preventDefault(); S.f.grSel = S.f.grSel === id ? null : id; return render(); }
     if (a === "gr-move" || a === "gr-edit") { const g = GR.list.find(x => x.code === id); if (!g) return; return a === "gr-move" ? grMoveForm(g) : grForm(g); }
