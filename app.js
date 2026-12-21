@@ -2166,7 +2166,7 @@ function grCroquis(g, x, y, sc, sel) { const c = grCoul(g), sw = 1.4;
 const GR_Z = { c: [498.9, 369], r0: 205,
   z: { 1: [219.5, 257.5], 2: [332.2, 103.4], 3: [498.9, 63.2], 4: [666.7, 104.6], 5: [752.9, 201.1], 6: [789.7, 364.4], 7: [756.3, 533.3], 8: [664.4, 635.6], 9: [498.9, 677], 10: [382.8, 660.9], 11: [235.6, 523], 12: [206.9, 369] },
   l: [[464.4, 426.4, 256.8, 614.6], [474.7, 431, 319.7, 663.6], [450.6, 400, 155.4, 400], [464.4, 426.4, 171.3, 476.6], [533.3, 426.4, 742.3, 613.1], [524.1, 586.2, 618.2, 692.5], [544.8, 400, 842.3, 400], [533.3, 426.4, 826.4, 476.6], [533.3, 312.6, 742.4, 124.9], [544.8, 339.1, 825, 257.1], [524.1, 247.1, 524.1, 25.1], [533.3, 312.6, 603.7, 40.5], [464.4, 312.6, 256.1, 124], [450.6, 339.1, 208.3, 183.3], [474.7, 225.3, 474.7, 25], [464.4, 312.6, 395.6, 40]] };
-function grZonesSvg() { if (!GR.planUrl || S.f.grZ === false) return ""; const [cx, cy] = GR_Z.c; let s = '<g pointer-events="none">';
+function grZonesSvg() { if (!GR.planUrl || S.f.grZ !== true) return "";   /* zones déjà dessinées sur le plan : surcouche seulement sur demande */ const [cx, cy] = GR_Z.c; let s = '<g pointer-events="none">';
   for (const [x1, y1, x2, y2] of GR_Z.l) { const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy); let t0 = 0; for (let t = 0; t <= 1; t += 0.01) if (Math.hypot(x1 + dx * t - cx, y1 + dy * t - cy) < GR_Z.r0) t0 = t; s += '<line x1="' + (x1 + dx * t0).toFixed(1) + '" y1="' + (y1 + dy * t0).toFixed(1) + '" x2="' + x2 + '" y2="' + y2 + '" stroke="#e8590c" stroke-width="1.6" stroke-dasharray="7 5" opacity=".85"/>'; }
   for (const [n, [x, y]] of Object.entries(GR_Z.z)) s += '<g transform="translate(' + x + "," + y + ')"><rect x="-30" y="-10" width="60" height="20" rx="10" fill="#e8590c" opacity=".92"/><text x="0" y="4.5" text-anchor="middle" font-size="12" font-weight="800" font-family="system-ui,sans-serif" fill="#fff">ZONE ' + n + "</text></g>";
   return s + "</g>"; }
@@ -2184,7 +2184,7 @@ function grSvg(o) { o = o || {}; const vb = o.vb || [0, 0, GR_W, GR_H];
 const grSvgPt = (svg, ev) => { const p = svg.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY; const q = p.matrixTransform(svg.getScreenCTM().inverse()); return { x: Math.round(Math.max(0, Math.min(GR_W, q.x))), y: Math.round(Math.max(0, Math.min(GR_H, q.y))) }; };
 /* zoom (molette, boutons) et déplacement (glisser) du plan principal */
 const grVB = () => S.f.grVB || [0, 0, GR_W, GR_H];
-function grZoom(f, cx, cy) { let [x, y, w, h] = grVB(); const nw = Math.min(GR_W, Math.max(GR_W / 12, w * f)), nh = nw * GR_H / GR_W; cx = cx ?? x + w / 2; cy = cy ?? y + h / 2;
+function grZoom(f, cx, cy) { let [x, y, w, h] = grVB(); const nw = Math.min(GR_W, Math.max(GR_W / 25, w * f)), nh = nw * GR_H / GR_W; cx = cx ?? x + w / 2; cy = cy ?? y + h / 2;
   x = cx - (cx - x) * nw / w; y = cy - (cy - y) * nh / h; S.f.grVB = grClamp([x, y, nw, nh]); const s = $("#gr-svg"); if (s) s.setAttribute("viewBox", S.f.grVB.join(" ")); }
 const grClamp = ([x, y, w, h]) => [Math.max(0, Math.min(GR_W - w, x)), Math.max(0, Math.min(GR_H - h, y)), w, h];
 (() => { let drag = null;
@@ -2202,7 +2202,7 @@ VIEWS.grues = { title: "Localisation des grues",
     let h = '<div class="kpis">' + kpi("Grues suivies", nb(L.length), "acc") + kpi("Zoomlion", nb(nb2("zoomlion")), "txt") + kpi("XCMG", nb(nb2("xcmg")), "txt") + kpi("Déplacements enregistrés", nb(GR.hist.filter(x => x.action !== "INSTALLATION").length)) + "</div>";
     h += '<div class="grid2" style="grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);align-items:start">';
     h += '<div class="panel" style="margin:0"><h3>Plan du stade <small>molette ou + / − pour zoomer · glisser pour déplacer · clic sur une grue pour la sélectionner</small></h3>' +
-      '<div class="chips" style="margin-bottom:6px"><button type="button" class="btn small" data-act="gr-zoom" data-id="in">＋</button><button type="button" class="btn small" data-act="gr-zoom" data-id="out">－</button><button type="button" class="btn small" data-act="gr-zoom" data-id="reset">Vue entière</button>' + (GR.planUrl ? '<button type="button" class="btn small' + (S.f.grZ === false ? "" : " primary") + '" data-act="gr-zones">Zones</button>' : "") + '' +
+      '<div class="chips" style="margin-bottom:6px"><button type="button" class="btn small" data-act="gr-zoom" data-id="in">＋</button><button type="button" class="btn small" data-act="gr-zoom" data-id="out">－</button><button type="button" class="btn small" data-act="gr-zoom" data-id="reset">Vue entière</button>' + (GR.planUrl ? '<button type="button" class="btn small' + (S.f.grZ === true ? " primary" : "") + '" data-act="gr-zones" title="Surligner les limites des zones (utile si le plan importé ne les montre pas)">Surligner les zones</button>' : "") + '' +
       '<span class="muted" style="margin-left:10px;align-self:center"><span style="display:inline-block;width:12px;height:12px;background:#2fa84f;border-radius:3px;vertical-align:middle"></span> Zoomlion &nbsp; <span style="display:inline-block;width:12px;height:12px;background:#f2c200;border-radius:3px;vertical-align:middle"></span> XCMG</span></div>' +
       grSvg({ vb: grVB(), sel }) + "</div>";
     h += '<div class="panel" style="margin:0"><h3>Grues <small>' + L.length + "</small></h3>" + table([
@@ -2254,7 +2254,7 @@ function grMoveForm(g) { const pos = { x: g.x ?? null, y: g.y ?? null };
 function grPlanForm() { const ov = modal("Plan du stade", '<p class="muted" style="margin-top:0">Importez le plan du stade (image PNG ou JPG). Les grues gardent leur position relative sur le plan ; après l\'import, vérifiez et ajustez leur emplacement avec « ⇄ Déplacer ».</p>' +
     F("gp-file", "Image du plan *", '<input id="gp-file" type="file" accept="image/png,image/jpeg,image/webp">') + (S.params.plan_stade_path ? '<label style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="gp-rm" style="width:auto"> Revenir au schéma du stade (retirer le plan importé)</label>' : ""), async ov => {
       const rm = ov.querySelector("#gp-rm"); if (rm && rm.checked) { await must(sb.from("params").update({ plan_stade_path: null }).eq("id", 1).select("id")); S.params.plan_stade_path = null; await grLoad(true); render(); return; }
-      const f = ov.querySelector("#gp-file").files[0]; if (!f) return "Choisissez l'image du plan."; if (f.size > 15e6) return "Image trop lourde (15 Mo maximum).";
+      const f = ov.querySelector("#gp-file").files[0]; if (!f) return "Choisissez l'image du plan."; if (f.size > 25e6) return "Image trop lourde (25 Mo maximum).";
       const path = "stade/plan_" + Date.now() + "." + (f.name.split(".").pop() || "png").toLowerCase(); const { error } = await sb.storage.from("plans").upload(path, f, { contentType: f.type, upsert: true }); if (error) throw error;
       await must(sb.from("params").update({ plan_stade_path: path }).eq("id", 1).select("id")); S.params.plan_stade_path = path; S.f.grVB = null; await grLoad(true); render(); toast("Plan du stade importé."); }, "Importer", false); }
 /* =====================================================================
@@ -2734,7 +2734,7 @@ document.addEventListener("click", async e => { const b = e.target.closest("[dat
     if (a === "new-transfert") return transfertForm();
     if (a === "gr-add") return grForm();
     if (a === "gr-plan") return grPlanForm();
-    if (a === "gr-zones") { S.f.grZ = S.f.grZ === false; return render(); }
+    if (a === "gr-zones") { S.f.grZ = S.f.grZ !== true; return render(); }
     if (a === "gr-zoom") { if (id === "reset") { S.f.grVB = null; const s = $("#gr-svg"); if (s) s.setAttribute("viewBox", "0 0 " + GR_W + " " + GR_H); } else grZoom(id === "in" ? 0.75 : 1 / 0.75); return; }
     if (a === "gr-sel") { e.preventDefault(); S.f.grSel = S.f.grSel === id ? null : id; return render(); }
     if (a === "gr-move" || a === "gr-edit") { const g = GR.list.find(x => x.code === id); if (!g) return; return a === "gr-move" ? grMoveForm(g) : grForm(g); }
